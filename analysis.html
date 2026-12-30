@@ -1,0 +1,380 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>噪声与滑动平均 · 信号分析</title>
+<style>
+:root{--bg:#090f19;--line:#26364b;--muted:#9eb1c8;--faint:#72859c;--text:#eef5ff;--clean:#7fe8c6;--noisy:#ffad65;--filtered:#82bbff}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html{color-scheme:dark}
+body{margin:0;min-height:100vh;color:var(--text);background:radial-gradient(1000px 520px at 92% -10%,rgba(95,83,160,.18),transparent 64%),var(--bg);font:16px/1.6 system-ui,"Microsoft YaHei",sans-serif}
+button,input{font:inherit}
+button{cursor:pointer}
+button:focus-visible,input:focus-visible{outline:3px solid #ffcf87;outline-offset:3px}
+.app{width:min(1400px,100%);margin:auto;padding:28px clamp(16px,3vw,48px) 24px}
+.masthead{display:flex;justify-content:space-between;align-items:flex-end;gap:18px;flex-wrap:wrap;margin-bottom:20px}
+.eyebrow{margin:0 0 8px;color:var(--clean);font-size:14px;font-weight:700;letter-spacing:.12em}
+h1{margin:0;font-size:clamp(32px,4.6vw,54px);line-height:1.1}
+.lede{max-width:800px;margin:12px 0 0;color:var(--muted)}
+.status{display:inline-flex;align-items:center;gap:9px;padding:9px 15px;border:1px solid var(--line);border-radius:999px;background:rgba(15,26,40,.8);color:var(--muted);font-size:14px;white-space:nowrap}
+.status::before{content:"";width:9px;height:9px;border-radius:50%;background:var(--clean)}
+.layout{display:grid;grid-template-columns:minmax(290px,380px) minmax(0,1fr);gap:18px;align-items:start}
+.panel{border:1px solid var(--line);border-radius:20px;background:linear-gradient(155deg,rgba(19,32,49,.96),rgba(10,19,31,.97))}
+.controls,.analysis-panel{padding:20px;min-width:0}
+.panel-head{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:16px}
+h2{margin:0;font-size:18px}
+.tag{color:var(--faint);font-size:12px;font-weight:700;letter-spacing:.1em}
+.control-block{margin-top:16px}
+.control-block:first-of-type{margin-top:0}
+.control-title{display:flex;justify-content:space-between;align-items:baseline;gap:10px;margin-bottom:8px;color:var(--muted);font-size:14px}
+.control-title em{font-style:normal;color:var(--faint);font-size:12px}
+.segmented{display:flex;gap:7px;flex-wrap:wrap}
+.seg-btn{flex:1;min-width:44px;min-height:40px;padding:0 10px;border:1px solid var(--line);border-radius:11px;background:#0b1522;color:var(--muted);font-weight:700}
+.seg-btn.active{border-color:rgba(127,232,198,.6);background:rgba(127,232,198,.12);color:var(--clean)}
+.noise-row{display:grid;grid-template-columns:1fr 88px;gap:10px;align-items:center}
+input[type=range]{width:100%;accent-color:var(--noisy)}
+input[type=number]{width:100%;height:40px;padding:0 10px;border:1px solid var(--line);border-radius:11px;background:#0b1522;color:var(--text);text-align:right}
+.quick-row{display:flex;gap:6px;margin-top:7px}
+.quick{padding:4px 9px;border:1px solid var(--line);border-radius:999px;background:transparent;color:var(--faint);font-size:11px}
+.actions{display:grid;grid-template-columns:1.25fr 1fr;gap:9px;margin-top:18px}
+.btn{min-height:44px;padding:0 13px;border:1px solid var(--line);border-radius:12px;background:#172538;color:var(--text);font-weight:700}
+.btn.primary{border-color:rgba(255,173,101,.55);background:var(--noisy);color:#2b1703}
+.side-note{margin:14px 0 0;color:var(--faint);font-size:13px}
+.side-note strong{color:var(--muted)}
+.legend{display:flex;align-items:center;gap:13px;flex-wrap:wrap;color:var(--muted);font-size:13px}
+.legend label{display:inline-flex;align-items:center;gap:6px;cursor:pointer}
+.legend input{accent-color:var(--clean)}
+.swatch{display:inline-block;width:22px;height:3px;border-radius:99px}
+.swatch.clean{background:var(--clean)}.swatch.noisy{background:var(--noisy)}.swatch.filtered{background:var(--filtered)}
+.canvas-shell{height:clamp(320px,46vh,500px);border:1px solid var(--line);border-radius:16px;overflow:hidden;background:#08131f}
+canvas{display:block;width:100%;height:100%}
+.readout-grid{display:grid;grid-template-columns:minmax(0,.9fr) minmax(0,1.35fr);gap:13px;margin-top:15px}
+.metric-card{padding:15px 16px;border:1px solid var(--line);border-radius:15px;background:rgba(8,18,30,.65)}
+.metric-card.highlight{border-color:rgba(130,187,255,.24);background:linear-gradient(145deg,rgba(24,43,76,.5),rgba(8,18,30,.55))}
+.metric-card h3{margin:0 0 10px;color:var(--muted);font-size:13px}
+.metric-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 15px;margin:0}
+.metric-list div{display:flex;justify-content:space-between;align-items:baseline;gap:10px}
+dt{color:var(--faint);font-size:12px;white-space:nowrap}
+dd{margin:0;font-size:14px;font-variant-numeric:tabular-nums;text-align:right;white-space:nowrap}
+dd .unit{color:var(--faint);font-size:11px;margin-left:2px}
+dd.strong{color:var(--filtered);font-weight:750;font-size:18px}
+.formula{margin:14px 0 0;padding:12px 14px;border-left:3px solid #5773a6;border-radius:0 11px 11px 0;background:rgba(28,40,65,.4);color:var(--muted);font-size:13px}
+.formula strong{display:block;color:var(--text);margin-bottom:2px}
+.formula code{font-family:Consolas,monospace;color:var(--filtered);font-size:12px}
+footer{display:flex;justify-content:space-between;gap:14px;flex-wrap:wrap;margin-top:20px;padding-top:14px;border-top:1px solid var(--line);color:var(--faint);font-size:12px}
+@media(max-width:1000px){.layout{grid-template-columns:1fr}.readout-grid{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<div class="app">
+<header class="masthead">
+  <div>
+    <p class="eyebrow">AI 编程工作坊 / 案例 3</p>
+    <h1>噪声与滑动平均</h1>
+    <p class="lede">冻结同一批均匀噪声，比较干净信号、含噪信号与滑动平均输出。窗口越大毛刺越少，但对突变的响应越慢。</p>
+  </div>
+  <div class="status" id="batchStatus">噪声序列 #1 · 已冻结</div>
+</header>
+<main class="layout">
+  <section class="panel controls">
+    <div class="panel-head"><h2>分析设定</h2><span class="tag">同源数据</span></div>
+    <div class="control-block">
+      <div class="control-title"><span>输入信号</span><em>干净采样数组</em></div>
+      <div class="segmented" id="modeGroup">
+        <button class="seg-btn active" type="button" data-mode="sine" aria-pressed="true">正弦 2 V / 10 Hz</button>
+        <button class="seg-btn" type="button" data-mode="step" aria-pressed="false">阶跃 0 → 1 V</button>
+      </div>
+    </div>
+    <div class="control-block">
+      <div class="control-title"><span>噪声幅度 a</span><em>0–1 V，均匀分布 [-a, a]</em></div>
+      <div class="noise-row">
+        <input id="noiseRange" type="range" min="0" max="1" step="0.01" value="0.3">
+        <input id="noiseNumber" type="number" min="0" max="1" step="0.01" value="0.30">
+      </div>
+      <div class="quick-row">
+        <button class="quick" type="button" data-noise="0">a = 0</button>
+        <button class="quick" type="button" data-noise="0.3">a = 0.30</button>
+        <button class="quick" type="button" data-noise="0.6">a = 0.60</button>
+      </div>
+    </div>
+    <div class="control-block">
+      <div class="control-title"><span>滑动窗口</span><em>当前点及之前共 W 点</em></div>
+      <div class="segmented" id="windowGroup">
+        <button class="seg-btn" type="button" data-window="1">1</button>
+        <button class="seg-btn" type="button" data-window="3">3</button>
+        <button class="seg-btn active" type="button" data-window="5">5</button>
+        <button class="seg-btn" type="button" data-window="10">10</button>
+        <button class="seg-btn" type="button" data-window="20">20</button>
+      </div>
+    </div>
+    <div class="actions">
+      <button class="btn primary" id="resample" type="button">重新采样</button>
+      <button class="btn" id="exportCsv" type="button">导出 CSV</button>
+    </div>
+    <p class="side-note"><strong>冻结规则：</strong>切换窗口、输入信号或显示开关都不会重新抽取随机数；只有「重新采样」会更换一批噪声序列并改变编号。调整 a 只缩放当前噪声序列。</p>
+    <p class="side-note"><strong>手算对照：</strong>W=3 时输入 2、4、6、8 输出 2、3、4、6；W=1 时滤波结果逐点等于含噪数据。</p>
+  </section>
+
+  <section class="panel analysis-panel">
+    <div class="panel-head">
+      <h2>三条曲线</h2>
+      <div class="legend">
+        <label><input id="showClean" type="checkbox" checked><span class="swatch clean"></span><span id="cleanLegend">干净正弦</span></label>
+        <label><input id="showNoisy" type="checkbox" checked><span class="swatch noisy"></span><span>含噪信号</span></label>
+        <label><input id="showFiltered" type="checkbox" checked><span class="swatch filtered"></span><span>滑动平均</span></label>
+      </div>
+    </div>
+    <div class="canvas-shell"><canvas id="analysisCanvas"></canvas></div>
+    <div class="readout-grid">
+      <div class="metric-card">
+        <h3>当前数据</h3>
+        <dl class="metric-list">
+          <div><dt>采样点数</dt><dd>1000<span class="unit">点</span></dd></div>
+          <div><dt>采样率</dt><dd>1000<span class="unit">Hz</span></dd></div>
+          <div><dt>噪声序列</dt><dd id="mBatch">#1</dd></div>
+          <div><dt>噪声幅度 a</dt><dd><span id="mAmp">0.30</span><span class="unit">V</span></dd></div>
+          <div><dt>滑动窗口 W</dt><dd><span id="mWindow">5</span><span class="unit">点</span></dd></div>
+          <div><dt>输入信号</dt><dd id="mMode">正弦</dd></div>
+          <div id="stepPosRow" hidden><dt>阶跃位置</dt><dd>0.500<span class="unit">s</span></dd></div>
+        </dl>
+      </div>
+      <div class="metric-card highlight">
+        <h3>由数组计算的验证读数</h3>
+        <dl class="metric-list">
+          <div><dt>噪声残差（滤波前）</dt><dd><span id="mNoiseResidual">0.17</span><span class="unit">V</span></dd></div>
+          <div><dt>噪声残差（滤波后）</dt><dd class="strong"><span id="mFilterResidual">0.08</span><span class="unit">V</span></dd></div>
+          <div><dt>滤波与含噪最大差</dt><dd><span id="mMaxDiff">0.000</span><span class="unit">V</span></dd></div>
+          <div><dt>含噪有效值</dt><dd><span id="mNoisyRms">1.41</span><span class="unit">V</span></dd></div>
+          <div><dt>滤波有效值</dt><dd><span id="mFilteredRms">1.41</span><span class="unit">V</span></dd></div>
+          <div id="stepPlateauRow" hidden><dt>阶跃平台（a=0）</dt><dd><span id="mPlateau">5</span><span class="unit">点</span></dd></div>
+        </dl>
+      </div>
+    </div>
+    <div class="formula"><strong>滑动平均与首段处理</strong><code>y[n] = (x[max(0, n−W+1)] + … + x[n]) / min(n+1, W)</code>。开头不足 W 点时用已有点数作分母，不补零、不跳过。滤波残差按「滤波输出 − 干净信号的同窗口滑动平均」计算，以区分滤波本身的幅相变化与剩余噪声。</div>
+  </section>
+</main>
+<footer><span>单文件 HTML · 原生 Canvas · 离线运行 · 无外部依赖</span><span>同一批噪声冻结，窗口变化不改变原始含噪数组</span></footer>
+</div>
+<script>
+(() => {
+  'use strict';
+  const FS = 1000, N = 1000, STEP_INDEX = 500;
+  const $ = (s) => document.querySelector(s);
+  const COLORS = { clean: '#7fe8c6', noisy: '#ffad65', filtered: '#82bbff' };
+  const canvas = $('#analysisCanvas'), ctx = canvas.getContext('2d');
+  const el = {
+    noiseRange: $('#noiseRange'), noiseNumber: $('#noiseNumber'),
+    resample: $('#resample'), exportCsv: $('#exportCsv'),
+    showClean: $('#showClean'), showNoisy: $('#showNoisy'), showFiltered: $('#showFiltered'),
+    batchStatus: $('#batchStatus')
+  };
+  let batch = 1, noiseAmplitude = 0.3, windowSize = 5, mode = 'sine';
+  const clean = new Float64Array(N), baseNoise = new Float64Array(N);
+  const cleanFiltered = new Float64Array(N), noisy = new Float64Array(N), filtered = new Float64Array(N);
+  let metrics = null;
+
+  function makeClean() {
+    for (let n = 0; n < N; n++) {
+      clean[n] = mode === 'step' ? (n < STEP_INDEX ? 0 : 1) : 2 * Math.sin(2 * Math.PI * 10 * (n / FS));
+    }
+  }
+  function makeBaseNoise() {
+    for (let n = 0; n < N; n++) baseNoise[n] = Math.random() * 2 - 1;
+  }
+  function rebuildNoisy() {
+    for (let n = 0; n < N; n++) noisy[n] = clean[n] + noiseAmplitude * baseNoise[n];
+  }
+  function movingAverageInto(src, dst) {
+    for (let n = 0; n < N; n++) {
+      const first = Math.max(0, n - windowSize + 1);
+      let sum = 0;
+      for (let k = first; k <= n; k++) sum += src[k];
+      dst[n] = sum / (n - first + 1);
+    }
+  }
+  function buildFiltered() {
+    movingAverageInto(noisy, filtered);
+    movingAverageInto(clean, cleanFiltered);
+  }
+  function rmsDiff(a, b) {
+    let s = 0;
+    for (let n = 0; n < N; n++) { const d = a[n] - b[n]; s += d * d; }
+    return Math.sqrt(s / N);
+  }
+  function rmsOf(a) {
+    let s = 0;
+    for (let n = 0; n < N; n++) s += a[n] * a[n];
+    return Math.sqrt(s / N);
+  }
+  function calcMetrics() {
+    let maxDiff = 0;
+    for (let n = 0; n < N; n++) maxDiff = Math.max(maxDiff, Math.abs(filtered[n] - noisy[n]));
+    metrics = {
+      noiseResidual: rmsDiff(noisy, clean), filterResidual: rmsDiff(filtered, cleanFiltered),
+      maxDifference: maxDiff, noisyRms: rmsOf(noisy), filteredRms: rmsOf(filtered),
+      batch, windowSize, amplitude: noiseAmplitude, mode
+    };
+  }
+  function updateText() {
+    $('#mBatch').textContent = `#${batch}`;
+    $('#mAmp').textContent = noiseAmplitude.toFixed(2);
+    $('#mWindow').textContent = String(windowSize);
+    $('#mMode').textContent = mode === 'step' ? '阶跃' : '正弦';
+    $('#cleanLegend').textContent = mode === 'step' ? '干净阶跃' : '干净正弦';
+    $('#mNoiseResidual').textContent = metrics.noiseResidual.toFixed(2);
+    $('#mFilterResidual').textContent = metrics.filterResidual.toFixed(2);
+    $('#mMaxDiff').textContent = metrics.maxDifference.toFixed(3);
+    $('#mNoisyRms').textContent = metrics.noisyRms.toFixed(2);
+    $('#mFilteredRms').textContent = metrics.filteredRms.toFixed(2);
+    const stepMode = mode === 'step';
+    $('#stepPosRow').hidden = !stepMode;
+    $('#stepPlateauRow').hidden = !stepMode;
+    if (stepMode) $('#mPlateau').textContent = String(windowSize);
+    el.batchStatus.textContent = `噪声序列 #${batch} · 已冻结`;
+  }
+  function rebuildAll(newNoise = false) {
+    if (newNoise) { makeBaseNoise(); batch += 1; }
+    makeClean(); rebuildNoisy(); buildFiltered(); calcMetrics(); updateText(); draw();
+  }
+  function handleNoise(value) {
+    noiseAmplitude = clamp(Number(value) || 0, 0, 1);
+    el.noiseRange.value = String(noiseAmplitude);
+    el.noiseNumber.value = noiseAmplitude.toFixed(2);
+    rebuildNoisy(); buildFiltered(); calcMetrics(); updateText(); draw();
+  }
+  const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+  function setMode(next) {
+    if (mode === next) return;
+    mode = next;
+    document.querySelectorAll('#modeGroup .seg-btn').forEach(b => {
+      const a = b.dataset.mode === mode;
+      b.classList.toggle('active', a); b.setAttribute('aria-pressed', String(a));
+    });
+    rebuildAll(false);
+  }
+  function setWindow(next) {
+    if (windowSize === next) return;
+    windowSize = next;
+    document.querySelectorAll('#windowGroup .seg-btn').forEach(b => {
+      const a = Number(b.dataset.window) === windowSize;
+      b.classList.toggle('active', a); b.setAttribute('aria-pressed', String(a));
+    });
+    buildFiltered(); calcMetrics(); updateText(); draw();
+  }
+  function niceStep(raw) {
+    if (!Number.isFinite(raw) || raw <= 0) return 1;
+    const e = Math.floor(Math.log10(raw)), f = raw / Math.pow(10, e);
+    return (f <= 1 ? 1 : f <= 2 ? 2 : f <= 5 ? 5 : 10) * Math.pow(10, e);
+  }
+  const decimalsFor = (s) => Math.max(0, Math.min(6, Math.ceil(-Math.log10(s))));
+  function drawSeries(arr, left, right, top, bottom, axis, color, width, alpha) {
+    ctx.save(); ctx.globalAlpha = alpha; ctx.strokeStyle = color; ctx.lineWidth = width;
+    ctx.beginPath();
+    for (let n = 0; n < N; n++) {
+      const x = left + (n / FS) * (right - left);
+      const y = top + (bottom - top) * (1 - (arr[n] - axis.min) / (axis.max - axis.min));
+      if (n === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+    }
+    ctx.stroke(); ctx.restore();
+  }
+  function draw() {
+    const rect = canvas.getBoundingClientRect();
+    if (rect.width < 2 || rect.height < 2 || !metrics) return;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const pw = Math.round(rect.width * dpr), ph = Math.round(rect.height * dpr);
+    if (canvas.width !== pw || canvas.height !== ph) { canvas.width = pw; canvas.height = ph; }
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const w = rect.width, h = rect.height;
+    ctx.clearRect(0, 0, w, h);
+    const left = Math.max(50, Math.min(72, w * 0.08)), right = w - 18, top = 24, bottom = h - 42;
+    let lo = 0, hi = 0, step = 1;
+    if (el.showClean.checked || el.showNoisy.checked || el.showFiltered.checked) {
+      let mn = Infinity, mx = -Infinity;
+      for (let n = 0; n < N; n++) {
+        if (el.showClean.checked) { mn = Math.min(mn, clean[n]); mx = Math.max(mx, clean[n]); }
+        if (el.showNoisy.checked) { mn = Math.min(mn, noisy[n]); mx = Math.max(mx, noisy[n]); }
+        if (el.showFiltered.checked) { mn = Math.min(mn, filtered[n]); mx = Math.max(mx, filtered[n]); }
+      }
+      lo = Math.min(0, mn); hi = Math.max(0, mx);
+      step = niceStep((hi - lo) / 5 || 1);
+    }
+    const axis = { min: Math.floor(lo / step) * step, max: Math.ceil(hi / step) * step, step };
+    if (axis.max - axis.min < step) axis.max = axis.min + step;
+    ctx.fillStyle = '#08131f'; ctx.fillRect(left, top, right - left, bottom - top);
+    const yd = decimalsFor(step);
+    ctx.font = '12px system-ui, "Microsoft YaHei", sans-serif';
+    for (let v = axis.min; v <= axis.max + step * 0.001; v += step) {
+      const y = top + (bottom - top) * (1 - (v - axis.min) / (axis.max - axis.min));
+      ctx.strokeStyle = Math.abs(v) < step * 0.001 ? 'rgba(159,177,199,.36)' : 'rgba(68,91,118,.3)';
+      ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(left, y); ctx.lineTo(right, y); ctx.stroke();
+      ctx.fillStyle = '#7e92aa'; ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
+      ctx.fillText(v.toFixed(yd), left - 9, y);
+    }
+    for (let t = 0; t <= 10; t++) {
+      const x = left + (t / 10) * (right - left);
+      ctx.strokeStyle = 'rgba(68,91,118,.22)';
+      ctx.beginPath(); ctx.moveTo(x, top); ctx.lineTo(x, bottom); ctx.stroke();
+      if (t % 2 === 0) { ctx.fillStyle = '#7e92aa'; ctx.textAlign = 'center'; ctx.textBaseline = 'top'; ctx.fillText((t / 10).toFixed(1), x, bottom + 10); }
+    }
+    ctx.strokeStyle = 'rgba(118,144,173,.4)'; ctx.strokeRect(left + 0.5, top + 0.5, right - left - 1, bottom - top - 1);
+    ctx.fillStyle = '#8ea2ba'; ctx.textAlign = 'center'; ctx.textBaseline = 'bottom';
+    ctx.fillText('时间 / s', (left + right) / 2, h - 5);
+    ctx.save(); ctx.translate(14, (top + bottom) / 2); ctx.rotate(-Math.PI / 2);
+    ctx.textAlign = 'center'; ctx.textBaseline = 'top'; ctx.fillText('电压 / V', 0, 0); ctx.restore();
+    ctx.save(); ctx.beginPath(); ctx.rect(left, top, right - left, bottom - top); ctx.clip();
+    if (mode === 'step') {
+      const x = left + (STEP_INDEX / FS) * (right - left);
+      ctx.strokeStyle = 'rgba(255,207,135,.55)'; ctx.lineWidth = 1.1; ctx.setLineDash([6, 5]);
+      ctx.beginPath(); ctx.moveTo(x, top); ctx.lineTo(x, bottom); ctx.stroke(); ctx.setLineDash([]);
+      ctx.fillStyle = '#ffcf87'; ctx.font = '12px Consolas, monospace';
+      ctx.textAlign = 'left'; ctx.textBaseline = 'top'; ctx.fillText('阶跃 0.500 s', x + 8, top + 10);
+    }
+    if (el.showNoisy.checked) drawSeries(noisy, left, right, top, bottom, axis, COLORS.noisy, 1.35, 0.68);
+    if (el.showClean.checked) drawSeries(clean, left, right, top, bottom, axis, COLORS.clean, 2.0, 0.95);
+    if (el.showFiltered.checked) drawSeries(filtered, left, right, top, bottom, axis, COLORS.filtered, 2.6, 1);
+    ctx.restore();
+    if (w >= 720) {
+      ctx.fillStyle = 'rgba(8,19,31,.86)'; ctx.fillRect(left + 10, top + 9, 235, 24);
+      ctx.fillStyle = '#9eb1c8'; ctx.font = '12px Consolas, monospace';
+      ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+      ctx.fillText(`W = ${windowSize}   ·   a = ${noiseAmplitude.toFixed(2)} V   ·   1000 pts`, left + 18, top + 21);
+    }
+  }
+  function exportCsv() {
+    const rows = ['时间(s),干净信号(V),含噪信号(V),滑动平均(V)'];
+    for (let n = 0; n < N; n++) {
+      rows.push([(n / FS).toFixed(3), clean[n].toFixed(6), noisy[n].toFixed(6), filtered[n].toFixed(6)].join(','));
+    }
+    const blob = new Blob(['\uFEFF' + rows.join('\r\n')], { type: 'text/csv;charset=utf-8' });
+    const url = URL.createObjectURL(blob), link = document.createElement('a');
+    link.href = url; link.download = `analysis_${mode}_W${windowSize}_a${noiseAmplitude.toFixed(2)}.csv`;
+    document.body.appendChild(link); link.click(); link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  el.noiseRange.addEventListener('input', (e) => handleNoise(e.target.value));
+  el.noiseNumber.addEventListener('change', (e) => handleNoise(e.target.value));
+  el.resample.addEventListener('click', () => rebuildAll(true));
+  el.exportCsv.addEventListener('click', exportCsv);
+  [el.showClean, el.showNoisy, el.showFiltered].forEach(c => c.addEventListener('change', draw));
+  document.querySelectorAll('#modeGroup .seg-btn').forEach(b => b.addEventListener('click', () => setMode(b.dataset.mode)));
+  document.querySelectorAll('#windowGroup .seg-btn').forEach(b => b.addEventListener('click', () => setWindow(Number(b.dataset.window))));
+  document.querySelectorAll('.quick').forEach(b => b.addEventListener('click', () => handleNoise(b.dataset.noise)));
+  if ('ResizeObserver' in window) new ResizeObserver(draw).observe(canvas.parentElement);
+  else window.addEventListener('resize', draw);
+
+  handleNoise(0.3);
+  makeBaseNoise();
+  rebuildAll(false);
+
+  window.__analysis = Object.freeze({
+    getData: () => ({ clean: Array.from(clean), noisy: Array.from(noisy), filtered: Array.from(filtered) }),
+    getState: () => ({ ...metrics }),
+    getBaseNoise: () => Array.from(baseNoise)
+  });
+})();
+</script>
+</body>
+</html>

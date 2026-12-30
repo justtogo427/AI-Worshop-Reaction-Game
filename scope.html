@@ -1,0 +1,407 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>虚拟数字示波器 · 采样与读数</title>
+<style>
+:root{--bg:#08101a;--line:#26364b;--muted:#9eb1c8;--faint:#72859c;--text:#eef5ff;--teal:#60e7d5;--amber:#ffbd67}
+*{box-sizing:border-box}
+html{color-scheme:dark}
+body{margin:0;min-height:100vh;color:var(--text);background:radial-gradient(1000px 520px at 90% -10%,rgba(40,141,150,.18),transparent 65%),var(--bg);font:16px/1.6 system-ui,"Microsoft YaHei",sans-serif}
+button,input,select{font:inherit}
+button{cursor:pointer}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid var(--amber);outline-offset:3px}
+.app{width:min(1400px,100%);margin:auto;padding:28px clamp(16px,3vw,48px) 24px}
+.masthead{display:flex;justify-content:space-between;align-items:flex-end;gap:18px;flex-wrap:wrap;margin-bottom:20px}
+.eyebrow{margin:0 0 8px;color:var(--teal);font-size:14px;font-weight:700;letter-spacing:.12em}
+h1{margin:0;font-size:clamp(32px,4.6vw,54px);line-height:1.1}
+.lede{max-width:780px;margin:12px 0 0;color:var(--muted)}
+.status{display:inline-flex;align-items:center;gap:9px;padding:9px 15px;border:1px solid var(--line);border-radius:999px;background:rgba(15,26,40,.8);color:var(--muted);font-size:14px;white-space:nowrap}
+.status::before{content:"";width:9px;height:9px;border-radius:50%;background:var(--faint)}
+.status[data-state=running]{color:var(--teal);border-color:rgba(96,231,213,.4)}
+.status[data-state=running]::before{background:var(--teal)}
+.status[data-state=paused]{color:var(--amber);border-color:rgba(255,189,103,.4)}
+.status[data-state=paused]::before{background:var(--amber)}
+.layout{display:grid;grid-template-columns:minmax(290px,370px) minmax(0,1fr);gap:18px;align-items:start}
+.panel{border:1px solid var(--line);border-radius:20px;background:linear-gradient(155deg,rgba(19,32,49,.96),rgba(10,19,31,.97))}
+.settings,.scope-panel{padding:20px}
+.panel-head{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:16px;flex-wrap:wrap}
+h2{margin:0;font-size:18px}
+.tag{color:var(--faint);font-size:12px;font-weight:700;letter-spacing:.1em}
+.form-grid{display:grid;gap:12px}
+.control{display:grid;gap:6px}
+.control>span{display:flex;justify-content:space-between;color:var(--muted);font-size:14px}
+.control em{font-style:normal;color:var(--faint);font-size:12px}
+input[type=number],select{width:100%;height:42px;padding:0 12px;border:1px solid var(--line);border-radius:11px;background:#0b1522;color:var(--text)}
+.two-col{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.presets{display:flex;gap:7px;flex-wrap:wrap;margin-top:14px}
+.preset{padding:6px 10px;border:1px solid var(--line);border-radius:999px;background:transparent;color:var(--muted);font-size:12px}
+.preset:hover,.preset.active{border-color:rgba(96,231,213,.55);color:var(--teal);background:rgba(96,231,213,.08)}
+.transport{display:grid;grid-template-columns:1.2fr 1fr 1fr;gap:8px;margin-top:18px}
+.btn{min-height:44px;padding:0 12px;border:1px solid var(--line);border-radius:12px;background:#172538;color:var(--text);font-weight:700}
+.btn.primary{border-color:rgba(96,231,213,.5);background:var(--teal);color:#05201d}
+.btn:disabled{opacity:.4;cursor:not-allowed}
+.side-note{margin:14px 0 0;color:var(--faint);font-size:13px}
+.side-note strong{color:var(--muted)}
+.legend{display:flex;align-items:center;gap:9px;color:var(--muted);font-size:13px}
+.legend-line{width:26px;height:3px;border-radius:99px;background:var(--teal)}
+.axis-select{display:flex;align-items:center;gap:18px;flex-wrap:wrap;margin-bottom:14px}
+.axis-select label{display:flex;align-items:center;gap:8px;color:var(--muted);font-size:13px;white-space:nowrap}
+.axis-select select{height:36px;min-width:118px;border-radius:10px;font-size:13px}
+.axis-select input[type=range]{accent-color:var(--teal);width:min(220px,38vw)}
+.axis-select output{min-width:58px;font-variant-numeric:tabular-nums}
+.canvas-shell{height:clamp(310px,44vh,470px);border:1px solid var(--line);border-radius:16px;overflow:hidden;background:#08131f}
+canvas{display:block;width:100%;height:100%}
+.readout-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.25fr);gap:13px;margin-top:15px}
+.metric-card{padding:15px 16px;border:1px solid var(--line);border-radius:15px;background:rgba(8,18,30,.65)}
+.metric-card.highlight{border-color:rgba(96,231,213,.25);background:linear-gradient(145deg,rgba(20,49,57,.5),rgba(8,18,30,.55))}
+.metric-card h3{margin:0 0 10px;color:var(--muted);font-size:13px}
+.metric-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 14px;margin:0}
+.metric-list div{display:flex;justify-content:space-between;align-items:baseline;gap:10px}
+dt{color:var(--faint);font-size:12px;white-space:nowrap}
+dd{margin:0;font-size:14px;font-variant-numeric:tabular-nums;text-align:right;white-space:nowrap}
+dd .unit{color:var(--faint);font-size:11px;margin-left:2px}
+dd.strong{color:var(--teal);font-weight:750;font-size:19px}
+.formula{margin:14px 0 0;padding:12px 14px;border-left:3px solid #1f9f91;border-radius:0 11px 11px 0;background:rgba(18,45,52,.35);color:var(--muted);font-size:13px}
+.formula strong{display:block;color:var(--text);margin-bottom:2px}
+.formula code{font-family:Consolas,monospace;color:var(--teal);font-size:12px}
+footer{display:flex;justify-content:space-between;gap:14px;flex-wrap:wrap;margin-top:20px;padding-top:14px;border-top:1px solid var(--line);color:var(--faint);font-size:12px}
+@media(max-width:980px){.layout{grid-template-columns:1fr}.readout-grid{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<div class="app">
+<header class="masthead">
+  <div>
+    <p class="eyebrow">AI 编程工作坊 / 案例 2</p>
+    <h1>虚拟数字示波器</h1>
+    <p class="lede">固定以 1000 Hz 采样，生成 1 秒内的 1000 个点（n = 0…999，不重复右端点）。波形和读数都来自同一组采样数组。</p>
+  </div>
+  <div class="status" id="status" data-state="idle">待机</div>
+</header>
+<main class="layout">
+  <section class="panel settings">
+    <div class="panel-head"><h2>信号设定</h2><span class="tag">设定值</span></div>
+    <div class="form-grid">
+      <label class="control"><span>波形类型 <em>s(θ)</em></span>
+        <select id="waveform">
+          <option value="sine">正弦波 · sin θ</option>
+          <option value="square">方波 · sign(sin θ)</option>
+          <option value="triangle">三角波 · 2/π·asin(sin θ)</option>
+        </select>
+      </label>
+      <div class="two-col">
+        <label class="control"><span>幅值 A <em>0.1–5 V</em></span><input id="amplitude" type="number" min="0.1" max="5" step="0.1" value="2"></label>
+        <label class="control"><span>频率 f <em>1–50 Hz</em></span><input id="frequency" type="number" min="1" max="50" step="0.1" value="10"></label>
+      </div>
+      <div class="two-col">
+        <label class="control"><span>相位 φ <em>0–360°</em></span><input id="phase" type="number" min="0" max="360" step="1" value="0"></label>
+        <label class="control"><span>直流偏置 b <em>V</em></span><input id="offset" type="number" min="-100" max="100" step="0.1" value="0"></label>
+      </div>
+      <div class="presets">
+        <button class="preset active" type="button" data-preset="default">默认 2 V / 10 Hz</button>
+        <button class="preset" type="button" data-preset="low">1 V / 5 Hz</button>
+        <button class="preset" type="button" data-preset="bias">偏置 1 V</button>
+      </div>
+    </div>
+    <div class="transport">
+      <button class="btn primary" id="start" type="button">开始扫描</button>
+      <button class="btn" id="pause" type="button" disabled>暂停</button>
+      <button class="btn" id="reset" type="button">复位</button>
+    </div>
+    <p class="side-note"><strong>采样固定：</strong>f<sub>s</sub> = 1000 Hz，N = 1000，t<sub>n</sub> = n / 1000 s。修改显示窗口只改变观察范围，不重新采样，不改读数；暂停时画面与读数一起冻结。</p>
+  </section>
+
+  <section class="panel scope-panel">
+    <div class="panel-head"><h2>采样波形</h2><div class="legend"><span class="legend-line"></span><span id="legendName">正弦波</span></div></div>
+    <div class="axis-select">
+      <label>显示时长 <select id="viewSpan">
+        <option value="1">0–1.000 s（全记录）</option>
+        <option value="0.5">0.500 s</option>
+        <option value="0.25">0.250 s</option>
+        <option value="0.1">0.100 s</option>
+      </select></label>
+      <label>窗口起点 <input id="viewStart" type="range" min="0" max="0" step="0.01" value="0" disabled><output id="viewStartOut">0.000 s</output></label>
+    </div>
+    <div class="canvas-shell"><canvas id="scopeCanvas"></canvas></div>
+    <div class="readout-grid">
+      <div class="metric-card">
+        <h3>设定值</h3>
+        <dl class="metric-list">
+          <div><dt>波形</dt><dd id="sWave">正弦波</dd></div>
+          <div><dt>幅值 A</dt><dd><span id="sAmp">2.00</span><span class="unit">V</span></dd></div>
+          <div><dt>频率 f</dt><dd><span id="sFreq">10.0</span><span class="unit">Hz</span></dd></div>
+          <div><dt>相位 φ</dt><dd><span id="sPhase">0</span><span class="unit">°</span></dd></div>
+          <div><dt>偏置 b</dt><dd><span id="sOffset">0.00</span><span class="unit">V</span></dd></div>
+          <div><dt>采样率</dt><dd>1000<span class="unit">Hz</span></dd></div>
+          <div><dt>采样点数</dt><dd>1000<span class="unit">点</span></dd></div>
+          <div><dt>理论周期</dt><dd><span id="sPeriod">100.00</span><span class="unit">ms</span></dd></div>
+        </dl>
+      </div>
+      <div class="metric-card highlight">
+        <h3>根据采样数组计算的读数</h3>
+        <dl class="metric-list">
+          <div><dt>峰峰值</dt><dd class="strong"><span id="rPp">4.00</span><span class="unit">V</span></dd></div>
+          <div><dt>有效值（含直流）</dt><dd class="strong"><span id="rRms">1.41</span><span class="unit">V</span></dd></div>
+          <div><dt>最大值</dt><dd><span id="rMax">2.00</span><span class="unit">V</span></dd></div>
+          <div><dt>最小值</dt><dd><span id="rMin">-2.00</span><span class="unit">V</span></dd></div>
+          <div><dt>直流均值</dt><dd><span id="rMean">0.00</span><span class="unit">V</span></dd></div>
+          <div><dt>数组长度</dt><dd>1000<span class="unit">点</span></dd></div>
+        </dl>
+      </div>
+    </div>
+    <div class="formula"><strong>从数组到读数</strong><code>y[n] = A·s(2πf·n/1000 + φ) + b</code>，n = 0…999；<code>峰峰值 = max(y) − min(y)</code>；<code>有效值 = √(Σ y[n]² / 1000)</code>，包含直流分量。</div>
+  </section>
+</main>
+<footer><span>单文件 HTML · 原生 Canvas · 离线运行 · 无外部依赖</span><span>峰峰值与有效值均由当前 1000 点数组逐点计算</span></footer>
+</div>
+<script>
+(() => {
+  'use strict';
+  const FS = 1000, N = 1000;
+  const LABELS = { sine: '正弦波', square: '方波', triangle: '三角波' };
+  const DEFAULTS = { waveform: 'sine', amplitude: 2, frequency: 10, phase: 0, offset: 0 };
+  const $ = (s) => document.querySelector(s);
+  const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+  const fmt = (v, d = 2) => { const t = v.toFixed(d); return /^-0(\.0+)?$/.test(t) ? t.slice(1) : t; };
+
+  const el = {
+    waveform: $('#waveform'), amplitude: $('#amplitude'), frequency: $('#frequency'),
+    phase: $('#phase'), offset: $('#offset'), status: $('#status'),
+    start: $('#start'), pause: $('#pause'), reset: $('#reset'),
+    viewSpan: $('#viewSpan'), viewStart: $('#viewStart'), viewStartOut: $('#viewStartOut'),
+    legendName: $('#legendName'), canvas: $('#scopeCanvas')
+  };
+  const ctx = el.canvas.getContext('2d');
+  const samples = new Float64Array(N);
+  let stats = null, view = { span: 1, start: 0 };
+  let scan = { state: 'idle', progress: 0, raf: 0, last: 0 };
+  let preset = 'default';
+  let axis = { min: -2, max: 2, step: 1 }, plotTop = 0, plotBottom = 0;
+
+  function readNumber(input, lo, hi, fallback) {
+    let v = Number(input.value);
+    if (!Number.isFinite(v)) v = fallback;
+    v = clamp(v, lo, hi);
+    input.value = String(v);
+    return v;
+  }
+  function readSettings() {
+    return {
+      waveform: el.waveform.value,
+      amplitude: readNumber(el.amplitude, 0.1, 5, 2),
+      frequency: readNumber(el.frequency, 1, 50, 10),
+      phase: readNumber(el.phase, 0, 360, 0),
+      offset: readNumber(el.offset, -100, 100, 0)
+    };
+  }
+  function unitWave(kind, theta) {
+    if (kind === 'square') {
+      const fraction = ((theta / (2 * Math.PI)) % 1 + 1) % 1;
+      return fraction < 0.5 ? 1 : -1;
+    }
+    if (kind === 'triangle') return (2 / Math.PI) * Math.asin(Math.sin(theta));
+    return Math.sin(theta);
+  }
+  function computeStats(arr) {
+    let min = Infinity, max = -Infinity, sum = 0, sum2 = 0;
+    for (let i = 0; i < N; i++) {
+      const y = arr[i];
+      if (y < min) min = y;
+      if (y > max) max = y;
+      sum += y; sum2 += y * y;
+    }
+    return { min, max, peakToPeak: max - min, mean: sum / N, rms: Math.sqrt(sum2 / N) };
+  }
+  function generate() {
+    const s = readSettings(), radians = s.phase * Math.PI / 180;
+    for (let n = 0; n < N; n++) {
+      const theta = 2 * Math.PI * s.frequency * (n / FS) + radians;
+      samples[n] = s.amplitude * unitWave(s.waveform, theta) + s.offset;
+    }
+    stats = computeStats(samples);
+    $('#sWave').textContent = LABELS[s.waveform];
+    $('#sAmp').textContent = fmt(s.amplitude);
+    $('#sFreq').textContent = fmt(s.frequency, 1);
+    $('#sPhase').textContent = s.phase.toFixed(0);
+    $('#sOffset').textContent = fmt(s.offset);
+    $('#sPeriod').textContent = fmt(1000 / s.frequency);
+    $('#rPp').textContent = fmt(stats.peakToPeak);
+    $('#rRms').textContent = fmt(stats.rms);
+    $('#rMax').textContent = fmt(stats.max);
+    $('#rMin').textContent = fmt(stats.min);
+    $('#rMean').textContent = fmt(stats.mean);
+    el.legendName.textContent = LABELS[s.waveform];
+  }
+  function syncView() {
+    view.span = Number(el.viewSpan.value);
+    const maxStart = Math.max(0, 1 - view.span);
+    el.viewStart.max = String(maxStart);
+    view.start = clamp(Number(el.viewStart.value), 0, maxStart);
+    el.viewStart.value = view.start.toFixed(2);
+    el.viewStart.disabled = maxStart <= 0;
+    el.viewStartOut.textContent = `${view.start.toFixed(3)} s`;
+  }
+  function updateControls() {
+    const running = scan.state === 'running';
+    el.start.disabled = running;
+    el.pause.disabled = !running;
+    el.start.textContent = scan.state === 'paused' ? '继续' : '开始扫描';
+    el.status.dataset.state = scan.state;
+    el.status.textContent = running ? '扫描中 · 1000 Hz'
+      : scan.state === 'paused' ? '已暂停 · 画面与读数冻结' : '待机';
+  }
+  function stopScan() { if (scan.raf) cancelAnimationFrame(scan.raf); scan.raf = 0; scan.last = 0; }
+  function niceStep(raw) {
+    if (!Number.isFinite(raw) || raw <= 0) return 1;
+    const e = Math.floor(Math.log10(raw)), f = raw / Math.pow(10, e);
+    return (f <= 1 ? 1 : f <= 2 ? 2 : f <= 5 ? 5 : 10) * Math.pow(10, e);
+  }
+  const decimalsFor = (step) => Math.max(0, Math.min(6, Math.ceil(-Math.log10(step))));
+
+  function trace(left, right, startTime, endTime, alpha, width, color) {
+    ctx.save();
+    ctx.globalAlpha = alpha; ctx.strokeStyle = color; ctx.lineWidth = width;
+    ctx.beginPath();
+    let started = false;
+    for (let i = 0; i < N; i++) {
+      const t = i / FS;
+      if (t < startTime - 1e-9 || t > endTime + 1e-9) continue;
+      const x = left + (t - view.start) / view.span * (right - left);
+      const y = plotTop + (plotBottom - plotTop) * (1 - (samples[i] - axis.min) / (axis.max - axis.min));
+      if (!started) { ctx.moveTo(x, y); started = true; } else ctx.lineTo(x, y);
+    }
+    if (started) ctx.stroke();
+    ctx.restore();
+  }
+  function draw() {
+    const rect = el.canvas.getBoundingClientRect();
+    if (rect.width < 2 || rect.height < 2 || !stats) return;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const pw = Math.round(rect.width * dpr), ph = Math.round(rect.height * dpr);
+    if (el.canvas.width !== pw || el.canvas.height !== ph) { el.canvas.width = pw; el.canvas.height = ph; }
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const w = rect.width, h = rect.height;
+    ctx.clearRect(0, 0, w, h);
+    const left = Math.max(48, Math.min(70, w * 0.08)), right = w - 18, top = 24, bottom = h - 42;
+    plotTop = top; plotBottom = bottom;
+    const low = Math.min(stats.min, 0), high = Math.max(stats.max, 0);
+    const step = niceStep((high - low) / 4 || 1);
+    axis = { min: Math.floor(low / step) * step, max: Math.ceil(high / step) * step, step };
+    if (axis.max - axis.min < step) axis.max = axis.min + step;
+    ctx.fillStyle = '#08131f'; ctx.fillRect(left, top, right - left, bottom - top);
+    ctx.font = '12px system-ui, "Microsoft YaHei", sans-serif';
+    const yd = decimalsFor(step);
+    for (let v = axis.min; v <= axis.max + step * 0.001; v += step) {
+      const y = top + (bottom - top) * (1 - (v - axis.min) / (axis.max - axis.min));
+      ctx.strokeStyle = Math.abs(v) < step * 0.001 ? 'rgba(159,177,199,.36)' : 'rgba(68,91,118,.3)';
+      ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(left, y); ctx.lineTo(right, y); ctx.stroke();
+      ctx.fillStyle = '#7e92aa'; ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
+      ctx.fillText(v.toFixed(yd), left - 9, y);
+    }
+    const xStep = niceStep(view.span / 5), xd = decimalsFor(xStep);
+    const firstX = Math.ceil((view.start - 1e-9) / xStep) * xStep;
+    ctx.textAlign = 'center'; ctx.textBaseline = 'top';
+    for (let t = firstX; t <= view.start + view.span + 1e-9; t += xStep) {
+      const x = left + (t - view.start) / view.span * (right - left);
+      ctx.strokeStyle = 'rgba(68,91,118,.25)';
+      ctx.beginPath(); ctx.moveTo(x, top); ctx.lineTo(x, bottom); ctx.stroke();
+      ctx.fillStyle = '#7e92aa'; ctx.fillText(t.toFixed(xd), x, bottom + 10);
+    }
+    ctx.strokeStyle = 'rgba(118,144,173,.4)'; ctx.strokeRect(left + 0.5, top + 0.5, right - left - 1, bottom - top - 1);
+    ctx.fillStyle = '#8ea2ba'; ctx.textAlign = 'center'; ctx.textBaseline = 'bottom';
+    ctx.fillText('时间 / s', (left + right) / 2, h - 5);
+    ctx.save(); ctx.translate(14, (top + bottom) / 2); ctx.rotate(-Math.PI / 2);
+    ctx.textAlign = 'center'; ctx.textBaseline = 'top'; ctx.fillText('电压 / V', 0, 0); ctx.restore();
+    ctx.save(); ctx.beginPath(); ctx.rect(left, top, right - left, bottom - top); ctx.clip();
+    const endTime = view.start + view.span;
+    if (scan.state === 'idle') {
+      trace(left, right, view.start, endTime, 1, 2.35, '#60e7d5');
+    } else {
+      trace(left, right, view.start, endTime, 0.22, 1.7, '#60e7d5');
+      trace(left, right, view.start, view.start + view.span * scan.progress, 1, 2.5, '#9bf7eb');
+      const x = left + scan.progress * (right - left);
+      ctx.strokeStyle = 'rgba(255,189,103,.8)'; ctx.lineWidth = 1.2; ctx.setLineDash([5, 5]);
+      ctx.beginPath(); ctx.moveTo(x, top); ctx.lineTo(x, bottom); ctx.stroke(); ctx.setLineDash([]);
+      ctx.fillStyle = '#ffbd67'; ctx.beginPath(); ctx.arc(x, top + 8, 3.5, 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.restore();
+    if (w >= 720) {
+      ctx.fillStyle = 'rgba(8,19,31,.86)'; ctx.fillRect(left + 10, top + 9, 232, 24);
+      ctx.fillStyle = '#9eb1c8'; ctx.font = '12px Consolas, monospace';
+      ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+      ctx.fillText('y[n] = A·s(2πf·t + φ) + b   ·   1000 pts', left + 18, top + 21);
+    }
+  }
+  function tick(now) {
+    if (scan.state !== 'running') return;
+    const elapsed = Math.min(250, Math.max(0, now - scan.last));
+    scan.last = now;
+    scan.progress = (scan.progress + elapsed / 1000) % 1;
+    draw();
+    scan.raf = requestAnimationFrame(tick);
+  }
+  function startScan() {
+    if (scan.state === 'running') return;
+    if (scan.state === 'paused') scan.state = 'running';
+    else { generate(); scan.state = 'running'; scan.progress = 0; }
+    scan.last = performance.now();
+    updateControls();
+    scan.raf = requestAnimationFrame(tick);
+  }
+  function pauseScan() {
+    if (scan.state !== 'running') return;
+    stopScan(); scan.state = 'paused'; updateControls(); draw();
+  }
+  function resetAll() {
+    stopScan();
+    el.waveform.value = DEFAULTS.waveform; el.amplitude.value = DEFAULTS.amplitude;
+    el.frequency.value = DEFAULTS.frequency; el.phase.value = DEFAULTS.phase; el.offset.value = DEFAULTS.offset;
+    el.viewSpan.value = '1'; el.viewStart.value = '0'; preset = 'default';
+    syncPreset(); scan.state = 'idle'; scan.progress = 0;
+    syncView(); generate(); updateControls(); draw();
+  }
+  function syncPreset() {
+    document.querySelectorAll('.preset').forEach(b => b.classList.toggle('active', b.dataset.preset === preset));
+  }
+  function paramChanged(fromPreset = false) {
+    stopScan(); scan.state = 'idle'; scan.progress = 0;
+    if (!fromPreset && preset !== 'custom') { preset = 'custom'; syncPreset(); }
+    syncView(); generate(); updateControls(); draw();
+  }
+  function applyPreset(name) {
+    const map = {
+      default: { amplitude: 2, frequency: 10, phase: 0, offset: 0, waveform: 'sine' },
+      low: { amplitude: 1, frequency: 5, phase: 0, offset: 0, waveform: 'sine' },
+      bias: { amplitude: 2, frequency: 10, phase: 0, offset: 1, waveform: 'sine' }
+    };
+    const p = map[name]; if (!p) return;
+    preset = name;
+    el.waveform.value = p.waveform; el.amplitude.value = p.amplitude;
+    el.frequency.value = p.frequency; el.phase.value = p.phase; el.offset.value = p.offset;
+    syncPreset(); paramChanged(true);
+  }
+
+  el.waveform.addEventListener('change', () => paramChanged());
+  [el.amplitude, el.frequency, el.phase, el.offset].forEach(i => i.addEventListener('change', () => paramChanged()));
+  el.viewSpan.addEventListener('change', () => { syncView(); draw(); });
+  el.viewStart.addEventListener('input', () => { syncView(); draw(); });
+  el.start.addEventListener('click', startScan);
+  el.pause.addEventListener('click', pauseScan);
+  el.reset.addEventListener('click', resetAll);
+  document.querySelectorAll('.preset').forEach(b => b.addEventListener('click', () => applyPreset(b.dataset.preset)));
+  if ('ResizeObserver' in window) new ResizeObserver(draw).observe(el.canvas.parentElement);
+  else window.addEventListener('resize', draw);
+
+  syncView(); generate(); updateControls(); draw();
+  window.__scope = Object.freeze({
+    fs: FS, count: N,
+    getSamples: () => Array.from(samples),
+    getStats: () => ({ ...stats }),
+    getView: () => ({ ...view })
+  });
+})();
+</script>
+</body>
+</html>
