@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>反应速度挑战 v2</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#101724;color:#f5f7ff;font:17px system-ui,"Microsoft YaHei",sans-serif}
+main{max-width:1000px;margin:auto;padding:4vh 5vw}
+header,footer,.row{display:flex;align-items:center;justify-content:space-between;gap:12px}
+small,footer{color:#b4c2da;font-size:15px}
+header{letter-spacing:2px;color:#9de7ec}
+h1{font-size:clamp(30px,5vw,52px);margin:22px 0 6px}
+p{color:#c8d3e5;margin:0 0 24px}
+button{font:inherit;color:inherit;cursor:pointer;border:0;border-radius:16px;touch-action:manipulation}
+button:focus-visible{outline:4px solid #ffdc74;outline-offset:4px}
+#pad{width:100%;display:grid;place-content:center;gap:16px;min-height:clamp(250px,43vh,520px);padding:24px;background:#214c86}
+#pad[data-state=waiting]{background:#ad283d}
+#pad[data-state=ready]{background:#087648}
+#pad[data-state=foul]{background:#984016}
+#pad[data-state=result]{background:#125666}
+#title{font-size:clamp(36px,8vw,94px);line-height:1.2;font-weight:800;font-variant-numeric:tabular-nums}
+#hint{font-size:clamp(17px,2vw,24px)}
+.row{margin:18px 0}
+#start,#reset{padding:14px 24px;font-weight:bold;border-radius:12px}
+#start{background:#a6f0ea;color:#10212c;flex:1}
+#reset{background:#2a364c}
+button:disabled{cursor:default;opacity:.6}
+footer{border-top:1px solid #364358;padding-top:14px;flex-wrap:wrap}
+#stats{line-height:1.8;margin-bottom:16px;font-variant-numeric:tabular-nums}
+</style>
+<main>
+<header>测控实验室 / 01 <small>AI 编程工作坊</small></header>
+<h1>反应速度挑战 v2</h1>
+<p>点击开始，把鼠标移到色块上。看到「现在点击」就按下；红色等待期间点击判本轮犯规。</p>
+<button id="pad" aria-live="polite"><span id="title"></span><span id="hint"></span></button>
+<div class="row"><button id="start">开始挑战</button><button id="reset">重置</button></div>
+
+<footer><span>随机等待 2–5 秒</span><span>抢按判犯规 · 取消本轮变绿 · 不记成绩</span></footer>
+</main>
+<script>
+const pad = document.querySelector('#pad');
+const start = document.querySelector('#start');
+let state = 'idle';
+let timer = null;
+let greenAt = 0;
+
+function show(next, title, hint) {
+  state = next;
+  pad.dataset.state = state;
+  document.querySelector('#title').textContent = title;
+  document.querySelector('#hint').textContent = hint;
+  start.disabled = state === 'waiting' || state === 'ready';
+  start.textContent = state === 'idle' ? '开始挑战' : '再来一次';
+}
+
+// 1. 随机等待
+function begin() {
+  if (start.disabled) return;
+  show('waiting', '请等待', '变绿后再点击色块');
+  timer = setTimeout(turnGreen, 2000 + Math.random() * 3000);
+}
+
+// 2. 发出提示，开始计时
+function turnGreen() {
+  timer = null;
+  show('ready', '现在点击', '点击这里！');
+  greenAt = performance.now();
+}
+
+// 3. 根据当前状态处理点击
+function respond() {
+  const clickedAt = performance.now();
+  if (state === 'waiting') {
+    // 改动点：抢按即撤销本轮变绿任务，判犯规，不记录成绩
+    clearTimeout(timer);
+    timer = null;
+    greenAt = 0;
+    show('foul', '犯规', '抢按了，本轮作废。点“再来一次”重新挑战');
+    return;
+  }
+  if (state !== 'ready') return;
+  const ms = Math.round(clickedAt - greenAt);
+  show('result', ms + ' ms', '本次反应时间 · 点击下方按钮再试一次');
+}
+
+// 4. 重置时撤销未执行的任务（保留原功能）
+function reset() {
+  clearTimeout(timer);
+  timer = null;
+  greenAt = 0;
+  show('idle', '准备好了吗？', '点击下方按钮开始');
+}
+
+start.addEventListener('click', begin);
+pad.addEventListener('click', respond);
+document.querySelector('#reset').addEventListener('click', reset);
+reset();
+</script>
+</html>
